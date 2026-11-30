@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PaceFit · AI 学习计划落地引擎</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand" onclick="go('import')">⛵ PaceFit <span class="brand-sub">让 AI 计划真正落地</span></div>
+  <nav>
+    <button class="nav-btn" data-view="import" onclick="go('import')">导入</button>
+    <button class="nav-btn" data-view="plans" onclick="go('plans')">计划</button>
+    <button class="nav-btn" data-view="today" onclick="go('today')">今日</button>
+    <button class="nav-btn" data-view="resources" onclick="go('resources')">资源库</button>
+  </nav>
+  <div class="topbar-right">
+    <span id="engine-badge" class="badge badge-gray" title="当前解析引擎">引擎检测中…</span>
+    <button class="btn btn-ghost small" id="calendar-button" onclick="openCalendar()">日历占用</button>
+    <button class="icon-btn" onclick="openSettings()" title="可用时间设置">⚙</button>
+  </div>
+</header>
+
+<main id="main">
+
+  <!-- ============ 导入页 ============ -->
+  <section id="view-import" class="view">
+    <div class="hero">
+      <h1>把 AI 聊出的计划，变成日历上的行动</h1>
+      <p class="muted">粘贴学习计划，核对解析结果，预览日程和未排时间，再确认保存。</p>
+    </div>
+    <div class="import-box">
+      <div class="import-meta">
+        <span id="source-hint" class="badge badge-gray" style="visibility:hidden">来源识别</span>
+        <span id="char-count" class="muted small">0 / 30000</span>
+      </div>
+      <textarea id="paste-area" placeholder="把你和 AI 的对话粘贴到这里…&#10;&#10;支持 Claude / ChatGPT / 豆包 / Gemini 等任意 LLM 的纯文本对话"></textarea>
+      <div class="example-row">
+        <span class="muted small">试试示例</span>
+        <button class="chip" onclick="fillExample('sql')">两周 SQL 计划</button>
+        <button class="chip" onclick="fillExample('react')">4周学完 React</button>
+        <button class="chip" onclick="fillExample('kaoyan')">考研冲刺60天</button>
+        <button class="chip" onclick="fillExample('fitness')">健身减脂8周</button>
+      </div>
+      <button id="parse-btn" class="btn btn-primary btn-lg" onclick="startParse()">开始解析 →</button>
+    </div>
+    <div id="parse-progress" class="parse-progress hidden">
+      <div class="step" data-step="0"><span class="dot"></span>识别任务</div>
+      <div class="step" data-step="1"><span class="dot"></span>提取时间</div>
+      <div class="step" data-step="2"><span class="dot"></span>评估负荷</div>
+    </div>
+  </section>
+
+  <!-- ============ 评估页 ============ -->
+  <section id="view-review" class="view hidden">
+    <div class="review-head">
+      <div>
+        <input id="plan-title" class="title-input" value="" aria-label="计划名称" oninput="markDirty()">
+        <div class="meta-row">
+          <select id="plan-category" onchange="markDirty()">
+            <option value="reading">📖 读书</option>
+            <option value="skill">🛠 技能</option>
+            <option value="fitness">💪 锻炼</option>
+            <option value="exam">📝 考试</option>
+            <option value="other">✨ 其他</option>
+          </select>
+          <label class="muted small">从 <input type="date" id="plan-start" onchange="markDirty()"></label>
+          <label class="muted small">到 <input type="date" id="plan-end" onchange="markDirty()"></label>
+          <span id="plan-source" class="badge badge-gray"></span>
+          <span id="plan-engine" class="badge badge-gray"></span>
+        </div>
+      </div>
+      <button class="btn btn-primary" id="confirm-btn" onclick="confirmPlan()" disabled>✓ 确认入库并排程</button>
+    </div>
+
+    <div class="review-grid">
+      <div class="panel" id="task-panel">
+        <div class="panel-head">
+          <h3>任务树 <span id="task-count" class="muted small"></span></h3>
+          <button class="btn btn-ghost small" onclick="addTask()">＋ 加任务</button>
+        </div>
+        <div id="task-tree"></div>
+      </div>
+
+      <div class="panel" id="eval-panel">
+        <div class="panel-head"><h3>负荷可行性评估</h3><span id="eval-spinner" class="muted small hidden">重算中…</span></div>
+        <div id="eval-report"><p class="muted">评估中…</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 计划列表 ============ -->
+  <section id="view-plans" class="view hidden">
+    <h2>我的计划</h2>
+    <div id="plan-list" class="card-grid"></div>
+    <div id="plan-detail"></div>
+  </section>
+
+  <!-- ============ 今日视图 ============ -->
+  <section id="view-today" class="view hidden">
+    <div class="today-head">
+      <h2 id="today-title">今天做什么</h2>
+      <button class="btn btn-ghost" onclick="openReschedule()">⟳ 重排今日</button>
+    </div>
+    <div id="overdue-banner"></div>
+    <div id="today-list"></div>
+  </section>
+
+  <!-- ============ 资源库 ============ -->
+  <section id="view-resources" class="view hidden">
+    <div class="res-head">
+      <h2>学习资源库</h2>
+      <button class="btn btn-ghost" onclick="openSubmit()">＋ 提交资源</button>
+    </div>
+    <div class="res-filters">
+      <input id="res-search" placeholder="搜索标题或标签…" oninput="debouncedResources()">
+      <div class="chip-row" id="res-cats">
+        <button class="chip chip-on" data-cat="" onclick="setResCat('')">全部</button>
+        <button class="chip" data-cat="skill" onclick="setResCat('skill')">技能</button>
+        <button class="chip" data-cat="exam" onclick="setResCat('exam')">考试</button>
+        <button class="chip" data-cat="reading" onclick="setResCat('reading')">读书</button>
+        <button class="chip" data-cat="fitness" onclick="setResCat('fitness')">锻炼</button>
+        <button class="chip" data-cat="general" onclick="setResCat('general')">通用</button>
+      </div>
+    </div>
+    <div id="res-grid" class="card-grid"></div>
+  </section>
+</main>
+
+<!-- 重排策略弹窗 -->
+<div id="modal-reschedule" class="modal hidden">
+  <div class="modal-box">
+    <h3>重排延期任务</h3>
+    <div class="chip-row" id="strategy-row">
+      <button class="chip chip-on" data-s="spread3" onclick="setStrategy('spread3')">未来3天分摊</button>
+      <button class="chip" data-s="weekend" onclick="setStrategy('weekend')">周末密集补</button>
+      <button class="chip" data-s="pushback" onclick="setStrategy('pushback')">整体延后</button>
+      <button class="chip" data-s="drop_p2" onclick="setStrategy('drop_p2')">放弃P2任务</button>
+    </div>
+    <div id="reschedule-preview" class="preview-box"><p class="muted">加载预览…</p></div>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modal-reschedule')">取消</button>
+      <button class="btn btn-primary" onclick="applyReschedule()">确认重排</button>
+    </div>
+  </div>
+</div>
+
+<!-- 提交资源弹窗 -->
+<div id="modal-submit" class="modal hidden">
+  <div class="modal-box">
+    <h3>提交学习资源</h3>
+    <label>URL<input id="sub-url" placeholder="https://…"></label>
+    <label>标题（留空自动取域名）<input id="sub-title"></label>
+    <div class="row2">
+      <label>类型<select id="sub-type">
+        <option value="video">视频</option><option value="doc">文档</option>
+        <option value="exercise">练习</option><option value="book">书</option>
+        <option value="course">课程</option></select></label>
+      <label>分类<select id="sub-cat">
+        <option value="skill">技能</option><option value="exam">考试</option>
+        <option value="reading">读书</option><option value="fitness">锻炼</option>
+        <option value="general">通用</option></select></label>
+    </div>
+    <label>标签（逗号分隔）<input id="sub-tags" placeholder="React,前端"></label>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modal-submit')">取消</button>
+      <button class="btn btn-primary" onclick="submitResource()">提交</button>
+    </div>
+  </div>
+</div>
+
+<!-- 设置弹窗 -->
+<div id="modal-settings" class="modal hidden">
+  <div class="modal-box">
+    <h3>每日可用时间</h3>
+    <p class="muted small">每行一个时间段，例如 19:00-20:00。留空表示当天没有可用时段。</p>
+    <label>工作日<textarea id="set-weekday" rows="2"></textarea></label>
+    <label>周末<textarea id="set-weekend" rows="2"></textarea></label>
+    <p class="muted small" id="set-rate"></p>
+    <div class="modal-actions">
+      <button class="btn btn-ghost" onclick="closeModal('modal-settings')">取消</button>
+      <button class="btn btn-primary" onclick="saveSettings()">保存</button>
+    </div>
+  </div>
+</div>
+
+<div id="modal-calendar" class="modal hidden">
+  <section class="modal-box" role="dialog" aria-modal="true" aria-labelledby="calendar-title">
+    <h3 id="calendar-title">导入已有日历</h3>
+    <p class="small muted">选择日历应用导出的 .ics 文件。PaceFit 只保存本地占用时段，用于排程和补排。</p>
+    <p id="calendar-state" class="small"></p>
+    <label>日历文件<input id="calendar-file" type="file" accept=".ics,text/calendar"></label>
+    <p id="calendar-error" role="alert" class="small"></p>
+    <div class="modal-actions">
+      <button id="calendar-clear" class="btn btn-ghost hidden" onclick="clearCalendar()">清除占用</button>
+      <button class="btn btn-ghost" onclick="closeModal('modal-calendar')">关闭</button>
+      <button id="calendar-save" class="btn btn-primary" onclick="importCalendar()">导入占用</button>
+    </div>
+  </section>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
